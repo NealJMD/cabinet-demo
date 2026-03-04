@@ -1,0 +1,88 @@
+"""Agent invocation tests.
+
+Verify that each agent type is configured with the correct
+ClaudeAgentOptions: model, allowed_tools, effort, system prompt, etc.
+"""
+
+from __future__ import annotations
+
+from unittest.mock import patch
+
+import pytest
+
+from src.agents.analyst import ANALYST_TOOLS, build_analyst_options
+from src.agents.committee import ROLE_TOOLS, build_reviewer_options
+from src.agents.fact_checker import FACT_CHECKER_TOOLS, build_fact_checker_options
+
+
+class TestAnalystOptions:
+    def test_analyst_tools_include_finish_task(self) -> None:
+        assert "mcp__cabinet__finish_task" in ANALYST_TOOLS
+
+    def test_analyst_tools_include_bash(self) -> None:
+        assert "Bash" in ANALYST_TOOLS
+
+    def test_analyst_tools_include_web(self) -> None:
+        assert "WebSearch" in ANALYST_TOOLS
+        assert "WebFetch" in ANALYST_TOOLS
+
+    @patch("src.agents.analyst.config.load_prompt", return_value="test prompt")
+    def test_build_options_sets_effort(self, mock_load: None) -> None:
+        opts = build_analyst_options(effort="max", task_dir="/tmp/test")
+        assert opts.effort == "max"
+
+    @patch("src.agents.analyst.config.load_prompt", return_value="test prompt")
+    def test_build_options_sets_cwd(self, mock_load: None) -> None:
+        opts = build_analyst_options(effort="high", task_dir="/tmp/mytask")
+        assert opts.cwd == "/tmp/mytask"
+
+    @patch("src.agents.analyst.config.load_prompt", return_value="test prompt")
+    def test_build_options_sets_permission_mode(self, mock_load: None) -> None:
+        opts = build_analyst_options(effort="high", task_dir="/tmp/test")
+        assert opts.permission_mode == "acceptEdits"
+
+
+class TestReviewerOptions:
+    def test_supervisor_is_readonly(self) -> None:
+        tools = ROLE_TOOLS["supervisor"]
+        assert "Read" in tools
+        assert "Glob" in tools
+        assert "Grep" in tools
+        assert "Write" not in tools
+        assert "Bash" not in tools
+
+    def test_editor_is_readonly(self) -> None:
+        tools = ROLE_TOOLS["editor"]
+        assert "Write" not in tools
+        assert "Bash" not in tools
+
+    def test_red_team_has_web(self) -> None:
+        tools = ROLE_TOOLS["red_team"]
+        assert "WebSearch" in tools
+        assert "WebFetch" in tools
+        assert "Write" not in tools
+
+    @patch("src.agents.committee.config.load_prompt", return_value="test prompt")
+    def test_build_reviewer_options(self, mock_load: None) -> None:
+        opts = build_reviewer_options(role="supervisor", effort="high", task_dir="/tmp/t")
+        assert opts.effort == "high"
+        assert opts.cwd == "/tmp/t"
+        assert "Read" in opts.allowed_tools
+
+
+class TestFactCheckerOptions:
+    def test_has_web_search(self) -> None:
+        assert "WebSearch" in FACT_CHECKER_TOOLS
+        assert "WebFetch" in FACT_CHECKER_TOOLS
+
+    def test_has_bash(self) -> None:
+        assert "Bash" in FACT_CHECKER_TOOLS
+
+    def test_has_finish_tool(self) -> None:
+        assert "mcp__cabinet__finish_fact_check" in FACT_CHECKER_TOOLS
+
+    @patch("src.agents.fact_checker.config.load_prompt", return_value="test prompt")
+    def test_build_options(self, mock_load: None) -> None:
+        opts = build_fact_checker_options(effort="max", task_dir="/tmp/fc")
+        assert opts.effort == "max"
+        assert opts.permission_mode == "acceptEdits"

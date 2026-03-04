@@ -1,0 +1,186 @@
+"""Custom MCP tools for Cloud Cabinet pipeline communication.
+
+These tools are implemented using the Agent SDK's @tool decorator and run
+as in-process MCP servers — no external server processes needed.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from claude_agent_sdk import tool
+
+from src.models import (
+    AnalystCompletion,
+    CommitteeFeedback,
+    Directive,
+    InboxMessage,
+    InboxMessageType,
+)
+
+logger = logging.getLogger(__name__)
+
+# ── Shared state ──────────────────────────────────────────────────────────────
+# These are set by the Scheduler at startup so the tool functions can
+# communicate back to the orchestrator.
+
+_scheduler_ref: Any = None  # Will hold a reference to the Scheduler instance
+_pending_results: dict[str, asyncio.Future] = {}
+
+
+def set_scheduler(scheduler: Any) -> None:
+    """Bind the scheduler instance so MCP tools can call back into it."""
+    global _scheduler_ref
+    _scheduler_ref = scheduler
+
+
+def create_result_future(key: str) -> asyncio.Future:
+    """Create a future that an MCP tool will resolve when called by an agent."""
+    loop = asyncio.get_event_loop()
+    future = loop.create_future()
+    _pending_results[key] = future
+    return future
+
+
+def get_result_future(key: str) -> asyncio.Future | None:
+    return _pending_results.get(key)
+
+
+def clear_result_future(key: str) -> None:
+    _pending_results.pop(key, None)
+
+
+# ── Consultant tools ─────────────────────────────────────────────────────────
+
+
+@tool(
+    "submit_directive",
+    "Submit a work product directive to the Scheduler. Returns the assigned task_id.",
+    {"directive": dict},
+)
+async def submit_directive(args: dict[str, Any]) -> dict[str, Any]:
+    """Called by the Consultant to transmit a structured directive."""
+    directive_data = args["directive"]
+    directive = Directive.model_validate(directive_data)
+
+    if _scheduler_ref is None:
+        return _text("Error: Scheduler not initialized.")
+
+    task_id = await _scheduler_ref.create_task(directive)
+    return _text(f"Task created: {task_id}. The pipeline is now processing your request.")
+
+
+@tool(
+    "send_inbox_message",
+    "Write a STOP or UPDATE message to the Scheduler's inbox.",
+    {"message": dict},
+)
+async def send_inbox_message(args: dict[str, Any]) -> dict[str, Any]:
+    """Called by the Consultant to halt or update an in-progress task."""
+    msg_data = args["message"]
+    inbox_msg = InboxMessage.model_validate(msg_data)
+
+    if _scheduler_ref is None:
+        return _text("Error: Scheduler not initialized.")
+
+    workspace_dir = _scheduler_ref.workspace_dir
+    inbox_dir = workspace_dir / "inbox"
+    inbox_dir.mkdir(parents=True, exist_ok=True)
+
+    timestamp = datetime.utcnow().strftime("%Y%m%d%H%M%S%f")
+    filepath = inbox_dir / f"{timestamp}.json"
+    filepath.write_text(inbox_msg.model_dump_json(indent=2), encoding="utf-8")
+
+    logger.info("Inbox message written: %s (%s)", filepath.name, inbox_msg.type)
+    return _text(f"Message delivered to scheduler inbox: {inbox_msg.type} for task {inbox_msg.task_id}")
+
+
+@tool(
+    "check_task_status",
+    "Poll the current stage and status of a running task.",
+    {"task_id": str},
+)
+async def check_task_status(args: dict[str, Any]) -> dict[str, Any]:
+    """Called by the Consultant to check pipeline progress."""
+    task_id = args["task_id"]
+
+    if _scheduler_ref is None:
+        return _text("Error: Scheduler not initialized.")
+
+    state = _scheduler_ref.get_task_state(task_id)
+    if state is None:
+        return _text(f"No task found with ID: {task_id}")
+
+    info = {
+        "task_id": state.task_id,
+        "stage": state.stage.value,
+        "revision_round": state.revision_round,
+        "max_rounds": state.max_rounds,
+        "stopped": state.stopped,
+        "deliverable_paths": state.deliverable_paths,
+        "error": state.error,
+    }
+    return _text(json.dumps(info, indent=2))
+
+
+# ── Analyst tools ─────────────────────────────────────────────────────────────
+
+
+@tool(
+    "finish_task",
+    "Signal that the Analyst has completed the task. Provide paths to all deliverables and working files.",
+    {
+        "deliverable_paths": list,
+        "working_file_paths": list,
+        "summary_path": str,
+        "checkpoint_path": str,
+    },
+)
+async def finish_task(args: dict[str, Any]) -> dict[str, Any]:
+    """Called by the Analyst to signal task completion."""
+    completion = AnalystCompletion.model_validate(args)
+    logger.info("Analyst finished task: deliverables=%s", completion.deliverable_paths)
+
+    # Resolve the pending future so the Scheduler can proceed
+    future = get_result_future("finish_task")
+    if future and not future.done():
+        future.set_result(completion)
+
+    return _text("Task completion acknowledged. Your deliverables have been received.")
+
+
+# ── Fact Checker tools ────────────────────────────────────────────────────────
+
+
+@tool(
+    "finish_fact_check",
+    "Signal that the Fact Checker has completed verification. Provide structured feedback JSON.",
+    {"feedback": dict},
+)
+async def finish_fact_check(args: dict[str, Any]) -> dict[str, Any]:
+    """Called by the Fact Checker to signal completion of verification."""
+    feedback = CommitteeFeedback.model_validate(args["feedback"])
+    logger.info(
+        "Fact Checker finished: assessment=%s, claims=%d",
+        feedback.overall_assessment,
+        len(feedback.fact_check_results or []),
+    )
+
+    future = get_result_future("finish_fact_check")
+    if future and not future.done():
+        future.set_result(feedback)
+
+    return _text("Fact check completion acknowledged.")
+
+
+# ── Helper ────────────────────────────────────────────────────────────────────
+
+
+def _text(msg: str) -> dict[str, Any]:
+    """Return MCP tool result with a text content block."""
+    return {"content": [{"type": "text", "text": msg}]}

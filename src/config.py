@@ -1,0 +1,64 @@
+"""Environment variables and settings for Cloud Cabinet Local Demo."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+load_dotenv()
+
+# ── Required ──────────────────────────────────────────────────────────────────
+ANTHROPIC_API_KEY: str = os.environ.get("ANTHROPIC_API_KEY", "")
+
+# ── Model ─────────────────────────────────────────────────────────────────────
+AGENT_MODEL: str = os.environ.get("AGENT_MODEL", "sonnet")
+
+# ── Server ────────────────────────────────────────────────────────────────────
+PORT: int = int(os.environ.get("PORT", "8000"))
+
+# ── Paths ─────────────────────────────────────────────────────────────────────
+WORKSPACE_DIR: Path = Path(os.environ.get("WORKSPACE_DIR", "./workspace")).resolve()
+TASKS_DIR: Path = WORKSPACE_DIR / "tasks"
+INBOX_DIR: Path = WORKSPACE_DIR / "inbox"
+PROMPTS_DIR: Path = Path(__file__).resolve().parent.parent / "prompts"
+
+# ── Logging ───────────────────────────────────────────────────────────────────
+LOG_LEVEL: str = os.environ.get("LOG_LEVEL", "INFO")
+
+# ── Effort mapping (importance → SDK effort parameter) ────────────────────────
+EFFORT_MAP: dict[str, str] = {
+    "low": "high",
+    "normal": "high",
+    "high": "max",
+    "very_high": "max",
+}
+
+# ── Revision limits by importance ─────────────────────────────────────────────
+MAX_ROUNDS: dict[str, int] = {
+    "low": 1,
+    "normal": 2,
+    "high": 3,
+    "very_high": 5,
+}
+
+# ── Committee composition by importance ───────────────────────────────────────
+COMMITTEE_MEMBERS: dict[str, list[str]] = {
+    "low": ["supervisor"],
+    "normal": ["supervisor", "editor"],
+    "high": ["supervisor", "editor", "fact_checker", "red_team"],
+    "very_high": ["supervisor", "editor", "fact_checker", "red_team"],
+}
+
+
+def ensure_dirs() -> None:
+    """Create workspace directories if they don't exist."""
+    TASKS_DIR.mkdir(parents=True, exist_ok=True)
+    INBOX_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def load_prompt(filename: str) -> str:
+    """Load a prompt file from the prompts/ directory."""
+    path = PROMPTS_DIR / filename
+    return path.read_text(encoding="utf-8")
