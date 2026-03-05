@@ -136,6 +136,63 @@ class TestFinishFactCheck:
         clear_result_future("finish_fact_check")
 
 
+class TestJsonStringDeserialization:
+    """Verify that tools handle JSON-string args from the @tool schema bug."""
+
+    async def test_submit_directive_accepts_json_string(self, mock_scheduler: MagicMock) -> None:
+        """The @tool decorator maps dict → 'type: string', so the SDK may
+        send the directive as a JSON-encoded string instead of a dict."""
+        directive_dict = {
+            "type": "standard",
+            "importance": "normal",
+            "request_summary": "Test via string",
+            "deliverables": [
+                {"description": "doc", "format": "md", "filename": "test.md"}
+            ],
+        }
+        result = await submit_directive.handler({
+            "directive": json.dumps(directive_dict)
+        })
+        assert "Task created" in result["content"][0]["text"]
+
+    async def test_send_inbox_message_accepts_json_string(self, mock_scheduler: MagicMock, tmp_path: Path) -> None:
+        inbox_dir = tmp_path / "inbox"
+        inbox_dir.mkdir(exist_ok=True)
+        msg_dict = {"type": "STOP", "task_id": "2026-03-04-001", "reason": "test"}
+        result = await send_inbox_message.handler({
+            "message": json.dumps(msg_dict)
+        })
+        assert "delivered" in result["content"][0]["text"]
+
+    async def test_finish_task_accepts_json_string_lists(self) -> None:
+        future = create_result_future("finish_task")
+        result = await finish_task.handler({
+            "deliverable_paths": json.dumps(["deliverables/memo.md"]),
+            "working_file_paths": json.dumps(["working_files/gen.py"]),
+            "summary_path": "summary.md",
+            "checkpoint_path": "checkpoint.json",
+        })
+        assert "acknowledged" in result["content"][0]["text"]
+        assert future.done()
+        completion = future.result()
+        assert completion.deliverable_paths == ["deliverables/memo.md"]
+        clear_result_future("finish_task")
+
+    async def test_finish_fact_check_accepts_json_string(self) -> None:
+        future = create_result_future("finish_fact_check")
+        feedback_dict = {
+            "agent": "fact_checker",
+            "overall_assessment": "pass",
+            "items": [],
+        }
+        result = await finish_fact_check.handler({
+            "feedback": json.dumps(feedback_dict)
+        })
+        assert "acknowledged" in result["content"][0]["text"]
+        assert future.done()
+        clear_result_future("finish_fact_check")
+
+
 class TestSendInboxMessage:
     async def test_writes_message_file(self, mock_scheduler: MagicMock, tmp_path: Path) -> None:
         inbox_dir = tmp_path / "inbox"

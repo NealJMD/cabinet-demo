@@ -65,6 +65,8 @@ def clear_result_future(key: str) -> None:
 )
 async def submit_directive(args: dict[str, Any]) -> dict[str, Any]:
     """Called by the Consultant to transmit a structured directive."""
+    logger.info("submit_directive called with args: %s", json.dumps({k: type(v).__name__ for k, v in args.items()}))
+    logger.debug("submit_directive raw args: %s", args)
     directive_data = args["directive"]
     if isinstance(directive_data, str):
         directive_data = json.loads(directive_data)
@@ -84,7 +86,11 @@ async def submit_directive(args: dict[str, Any]) -> dict[str, Any]:
 )
 async def send_inbox_message(args: dict[str, Any]) -> dict[str, Any]:
     """Called by the Consultant to halt or update an in-progress task."""
+    logger.info("send_inbox_message called with args: %s", json.dumps({k: type(v).__name__ for k, v in args.items()}))
+    logger.debug("send_inbox_message raw args: %s", args)
     msg_data = args["message"]
+    if isinstance(msg_data, str):
+        msg_data = json.loads(msg_data)
     inbox_msg = InboxMessage.model_validate(msg_data)
 
     if _scheduler_ref is None:
@@ -109,6 +115,7 @@ async def send_inbox_message(args: dict[str, Any]) -> dict[str, Any]:
 )
 async def check_task_status(args: dict[str, Any]) -> dict[str, Any]:
     """Called by the Consultant to check pipeline progress."""
+    logger.info("check_task_status called for task: %s", args.get("task_id"))
     task_id = args["task_id"]
 
     if _scheduler_ref is None:
@@ -145,6 +152,13 @@ async def check_task_status(args: dict[str, Any]) -> dict[str, Any]:
 )
 async def finish_task(args: dict[str, Any]) -> dict[str, Any]:
     """Called by the Analyst to signal task completion."""
+    logger.info("finish_task called with args: %s", json.dumps({k: type(v).__name__ for k, v in args.items()}))
+    logger.debug("finish_task raw args: %s", args)
+    # The @tool decorator maps `list` to "type": "string" in JSON schema,
+    # so the SDK may send list values as JSON-encoded strings.
+    for key in ("deliverable_paths", "working_file_paths"):
+        if isinstance(args.get(key), str):
+            args[key] = json.loads(args[key])
     completion = AnalystCompletion.model_validate(args)
     logger.info("Analyst finished task: deliverables=%s", completion.deliverable_paths)
 
@@ -166,7 +180,12 @@ async def finish_task(args: dict[str, Any]) -> dict[str, Any]:
 )
 async def finish_fact_check(args: dict[str, Any]) -> dict[str, Any]:
     """Called by the Fact Checker to signal completion of verification."""
-    feedback = CommitteeFeedback.model_validate(args["feedback"])
+    logger.info("finish_fact_check called with args: %s", json.dumps({k: type(v).__name__ for k, v in args.items()}))
+    logger.debug("finish_fact_check raw args: %s", args)
+    feedback_data = args["feedback"]
+    if isinstance(feedback_data, str):
+        feedback_data = json.loads(feedback_data)
+    feedback = CommitteeFeedback.model_validate(feedback_data)
     logger.info(
         "Fact Checker finished: assessment=%s, claims=%d",
         feedback.overall_assessment,

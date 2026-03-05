@@ -19,7 +19,9 @@ AGENT_MODEL: str = os.environ.get("AGENT_MODEL", "sonnet")
 PORT: int = int(os.environ.get("PORT", "8000"))
 
 # ── Paths ─────────────────────────────────────────────────────────────────────
-WORKSPACE_DIR: Path = Path(os.environ.get("WORKSPACE_DIR", "./workspace")).resolve()
+WORKSPACE_DIR: Path = Path(
+    os.environ.get("WORKSPACE_DIR", "~/workspace/cabinet-workspace")
+).expanduser().resolve()
 TASKS_DIR: Path = WORKSPACE_DIR / "tasks"
 INBOX_DIR: Path = WORKSPACE_DIR / "inbox"
 PROMPTS_DIR: Path = Path(__file__).resolve().parent.parent / "prompts"

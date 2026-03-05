@@ -68,6 +68,10 @@ async def run_analyst(
     future = create_result_future("finish_task")
 
     try:
+        logger.info(
+            "Spawning Analyst — task=%s, effort=%s, cwd=%s",
+            task_state.task_id, task_state.effort, task_dir,
+        )
         async with ClaudeSDKClient(
             options=ClaudeAgentOptions(
                 model=config.AGENT_MODEL,
@@ -85,6 +89,8 @@ async def run_analyst(
         ) as client:
             await client.query(prompt)
             async for msg in client.receive_response():
+                if isinstance(msg, AssistantMessage):
+                    logger.debug("Analyst message: %d content blocks", len(msg.content))
                 _accumulate_usage(task_state, msg)
 
         # Wait for the finish_task call result
@@ -250,6 +256,7 @@ async def _run_stateless_reviewer(
 
     collected_text: list[str] = []
 
+    logger.info("Spawning stateless reviewer — role=%s, effort=%s, cwd=%s", role, task_state.effort, task_dir)
     async for msg in query(
         prompt=prompt,
         options=ClaudeAgentOptions(
@@ -267,6 +274,7 @@ async def _run_stateless_reviewer(
         if isinstance(msg, ResultMessage):
             _accumulate_usage(task_state, msg)
 
+    logger.info("Reviewer %s finished — response length: %d chars", role, sum(len(t) for t in collected_text))
     return _parse_feedback(role, "\n".join(collected_text))
 
 
@@ -280,6 +288,7 @@ async def _run_fact_checker(
     future = create_result_future("finish_fact_check")
 
     try:
+        logger.info("Spawning Fact Checker — task=%s, effort=%s, cwd=%s", task_state.task_id, task_state.effort, task_dir)
         async with ClaudeSDKClient(
             options=ClaudeAgentOptions(
                 model=config.AGENT_MODEL,
