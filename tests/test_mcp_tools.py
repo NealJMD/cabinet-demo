@@ -1,7 +1,7 @@
 """Unit tests for custom MCP tools.
 
-Tests the five MCP tool functions directly: submit_directive, finish_task,
-finish_fact_check, send_inbox_message, check_task_status.
+Tests the five MCP tool functions directly via their .handler attribute,
+since @tool decorated functions become SdkMcpTool objects.
 """
 
 from __future__ import annotations
@@ -55,7 +55,7 @@ def bind_scheduler(mock_scheduler: MagicMock) -> None:
 
 class TestSubmitDirective:
     async def test_creates_task(self, mock_scheduler: MagicMock) -> None:
-        result = await submit_directive({
+        result = await submit_directive.handler({
             "directive": {
                 "type": "standard",
                 "importance": "normal",
@@ -69,7 +69,7 @@ class TestSubmitDirective:
         mock_scheduler.create_task.assert_called_once()
 
     async def test_returns_task_id(self, mock_scheduler: MagicMock) -> None:
-        result = await submit_directive({
+        result = await submit_directive.handler({
             "directive": {
                 "type": "standard",
                 "importance": "high",
@@ -84,7 +84,7 @@ class TestSubmitDirective:
 
 class TestCheckTaskStatus:
     async def test_returns_status(self, mock_scheduler: MagicMock) -> None:
-        result = await check_task_status({"task_id": "2026-03-04-001"})
+        result = await check_task_status.handler({"task_id": "2026-03-04-001"})
         text = result["content"][0]["text"]
         data = json.loads(text)
         assert data["task_id"] == "2026-03-04-001"
@@ -92,14 +92,14 @@ class TestCheckTaskStatus:
 
     async def test_nonexistent_task(self, mock_scheduler: MagicMock) -> None:
         mock_scheduler.get_task_state.return_value = None
-        result = await check_task_status({"task_id": "nonexistent"})
+        result = await check_task_status.handler({"task_id": "nonexistent"})
         assert "No task found" in result["content"][0]["text"]
 
 
 class TestFinishTask:
     async def test_resolves_future(self) -> None:
         future = create_result_future("finish_task")
-        result = await finish_task({
+        result = await finish_task.handler({
             "deliverable_paths": ["deliverables/memo.md"],
             "working_file_paths": ["working_files/gen.py"],
             "summary_path": "summary.md",
@@ -116,7 +116,7 @@ class TestFinishTask:
 class TestFinishFactCheck:
     async def test_resolves_future(self) -> None:
         future = create_result_future("finish_fact_check")
-        result = await finish_fact_check({
+        result = await finish_fact_check.handler({
             "feedback": {
                 "agent": "fact_checker",
                 "overall_assessment": "pass",
@@ -141,7 +141,7 @@ class TestSendInboxMessage:
         inbox_dir = tmp_path / "inbox"
         inbox_dir.mkdir(exist_ok=True)
 
-        result = await send_inbox_message({
+        result = await send_inbox_message.handler({
             "message": {
                 "type": "STOP",
                 "task_id": "2026-03-04-001",

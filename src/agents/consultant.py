@@ -35,7 +35,7 @@ class ConsultantSession:
         """Initialize the Consultant's ClaudeSDKClient session."""
         options = ClaudeAgentOptions(
             model=config.AGENT_MODEL,
-            append_system_prompt=config.load_prompt("consultant.md"),
+            system_prompt=config.load_prompt("consultant.md"),
             allowed_tools=[
                 "Read", "Write", "Edit", "Bash", "Glob", "Grep",
                 "WebSearch", "WebFetch",

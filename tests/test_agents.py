@@ -41,6 +41,11 @@ class TestAnalystOptions:
         opts = build_analyst_options(effort="high", task_dir="/tmp/test")
         assert opts.permission_mode == "acceptEdits"
 
+    @patch("src.agents.analyst.config.load_prompt", return_value="test prompt")
+    def test_build_options_sets_system_prompt(self, mock_load: None) -> None:
+        opts = build_analyst_options(effort="high", task_dir="/tmp/test")
+        assert opts.system_prompt == "test prompt"
+
 
 class TestReviewerOptions:
     def test_supervisor_is_readonly(self) -> None:
@@ -68,6 +73,7 @@ class TestReviewerOptions:
         assert opts.effort == "high"
         assert opts.cwd == "/tmp/t"
         assert "Read" in opts.allowed_tools
+        assert opts.system_prompt == "test prompt"
 
 
 class TestFactCheckerOptions:
@@ -86,3 +92,4 @@ class TestFactCheckerOptions:
         opts = build_fact_checker_options(effort="max", task_dir="/tmp/fc")
         assert opts.effort == "max"
         assert opts.permission_mode == "acceptEdits"
+        assert opts.system_prompt == "test prompt"

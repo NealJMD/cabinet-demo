@@ -25,7 +25,7 @@ def build_fact_checker_options(
     """Build ClaudeAgentOptions for a Fact Checker session."""
     return ClaudeAgentOptions(
         model=config.AGENT_MODEL,
-        append_system_prompt=config.load_prompt("fact_checker.md"),
+        system_prompt=config.load_prompt("fact_checker.md"),
         allowed_tools=FACT_CHECKER_TOOLS,
         permission_mode="acceptEdits",
         effort=effort,

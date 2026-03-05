@@ -34,7 +34,7 @@ def build_reviewer_options(
     """Build ClaudeAgentOptions for a stateless reviewer."""
     return ClaudeAgentOptions(
         model=config.AGENT_MODEL,
-        append_system_prompt=config.load_prompt(ROLE_PROMPTS[role]),
+        system_prompt=config.load_prompt(ROLE_PROMPTS[role]),
         allowed_tools=ROLE_TOOLS.get(role, ["Read", "Glob", "Grep"]),
         effort=effort,
         cwd=task_dir,
