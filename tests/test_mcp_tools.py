@@ -19,6 +19,7 @@ from src.mcp_tools.cabinet_tools import (
     create_result_future,
     finish_fact_check,
     finish_task,
+    render_slides,
     send_inbox_message,
     set_scheduler,
     submit_directive,
@@ -212,3 +213,23 @@ class TestSendInboxMessage:
         assert len(files) == 1
         data = json.loads(files[0].read_text())
         assert data["type"] == "STOP"
+
+
+class TestRenderSlides:
+    async def test_rejects_relative_path(self) -> None:
+        result = await render_slides.handler({"pptx_path": "deliverables/deck.pptx"})
+        text = result["content"][0]["text"]
+        assert "absolute path" in text.lower()
+
+    async def test_rejects_nonexistent_file(self, tmp_path: Path) -> None:
+        path = tmp_path / "nonexistent.pptx"
+        result = await render_slides.handler({"pptx_path": str(path)})
+        text = result["content"][0]["text"]
+        assert "not found" in text.lower()
+
+    async def test_rejects_non_pptx(self, tmp_path: Path) -> None:
+        txt_file = tmp_path / "report.txt"
+        txt_file.write_text("hello")
+        result = await render_slides.handler({"pptx_path": str(txt_file)})
+        text = result["content"][0]["text"]
+        assert "not a .pptx" in text.lower()

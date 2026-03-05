@@ -9,6 +9,8 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import shutil
+import subprocess
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -197,6 +199,138 @@ async def finish_fact_check(args: dict[str, Any]) -> dict[str, Any]:
         future.set_result(feedback)
 
     return _text("Fact check completion acknowledged.")
+
+
+# ── Slide rendering ──────────────────────────────────────────────────────────
+
+
+def _find_libreoffice() -> str | None:
+    """Locate the LibreOffice soffice binary on the system."""
+    # Check PATH first
+    soffice = shutil.which("soffice")
+    if soffice:
+        return soffice
+
+    # macOS application bundle
+    mac_path = Path("/Applications/LibreOffice.app/Contents/MacOS/soffice")
+    if mac_path.exists():
+        return str(mac_path)
+
+    # Common Linux paths
+    for path in ("/usr/bin/soffice", "/usr/local/bin/soffice"):
+        if Path(path).exists():
+            return path
+
+    return None
+
+
+@tool(
+    "render_slides",
+    (
+        "Export PowerPoint (.pptx) slides as PNG images for visual review. "
+        "Provide the ABSOLUTE path to the .pptx file. "
+        "Returns the file paths of rendered slide images. "
+        "After calling this tool, use the Read tool on each returned PNG path "
+        "to visually inspect the slides."
+    ),
+    {"pptx_path": str},
+)
+async def render_slides(args: dict[str, Any]) -> dict[str, Any]:
+    """Convert a PPTX file to individual PNG images, one per slide.
+
+    Uses LibreOffice (headless) to convert PPTX → PDF, then pdftoppm
+    (from poppler) to render each PDF page as a high-resolution PNG.
+    """
+    logger.info("render_slides called for: %s", args.get("pptx_path"))
+    pptx_path = Path(args["pptx_path"])
+
+    if not pptx_path.is_absolute():
+        return _text(
+            f"Error: Please provide an absolute path. Received: {pptx_path}\n"
+            "Tip: Use the Glob tool to find the file first — it returns absolute paths."
+        )
+
+    if not pptx_path.exists():
+        return _text(f"Error: File not found: {pptx_path}")
+
+    if pptx_path.suffix.lower() != ".pptx":
+        return _text(f"Error: Not a .pptx file: {pptx_path}")
+
+    # Create output directory alongside the PPTX
+    output_dir = pptx_path.parent / f"{pptx_path.stem}_slide_renders"
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    # ── Step 1: Find LibreOffice ──────────────────────────────────────
+    soffice = _find_libreoffice()
+    if not soffice:
+        return _text(
+            "Error: LibreOffice not found.\n"
+            "Install it to enable slide rendering:\n"
+            "  macOS:  brew install --cask libreoffice\n"
+            "  Linux:  sudo apt install libreoffice\n"
+        )
+
+    # ── Step 2: PPTX → PDF ───────────────────────────────────────────
+    try:
+        result = subprocess.run(
+            [
+                soffice, "--headless", "--convert-to", "pdf",
+                "--outdir", str(output_dir), str(pptx_path),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+    except subprocess.TimeoutExpired:
+        return _text("Error: LibreOffice timed out converting PPTX to PDF.")
+
+    pdf_path = output_dir / f"{pptx_path.stem}.pdf"
+    if result.returncode != 0 or not pdf_path.exists():
+        return _text(
+            f"Error converting PPTX to PDF.\n"
+            f"stdout: {result.stdout}\nstderr: {result.stderr}"
+        )
+
+    # ── Step 3: PDF → PNGs (one per page) ────────────────────────────
+    pdftoppm = shutil.which("pdftoppm")
+    if not pdftoppm:
+        return _text(
+            "Error: pdftoppm not found (needed to render individual slides).\n"
+            "Install poppler:\n"
+            "  macOS:  brew install poppler\n"
+            "  Linux:  sudo apt install poppler-utils\n"
+        )
+
+    slide_prefix = str(output_dir / "slide")
+    try:
+        result = subprocess.run(
+            [pdftoppm, "-png", "-r", "200", str(pdf_path), slide_prefix],
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+    except subprocess.TimeoutExpired:
+        return _text("Error: pdftoppm timed out rendering slides.")
+
+    if result.returncode != 0:
+        return _text(
+            f"Error rendering PDF pages to PNG.\n"
+            f"stdout: {result.stdout}\nstderr: {result.stderr}"
+        )
+
+    # ── Step 4: Collect and return PNG paths ──────────────────────────
+    png_files = sorted(output_dir.glob("slide-*.png"))
+    if not png_files:
+        return _text("Error: No slide images were generated. The PDF may be empty.")
+
+    paths = [str(p) for p in png_files]
+    logger.info("Rendered %d slides from %s", len(paths), pptx_path.name)
+
+    return _text(
+        f"Successfully rendered {len(paths)} slide(s) as PNG images:\n"
+        + "\n".join(f"  {i+1}. {p}" for i, p in enumerate(paths))
+        + "\n\nUse the Read tool on each path above to visually inspect the slides."
+    )
 
 
 # ── Helper ────────────────────────────────────────────────────────────────────

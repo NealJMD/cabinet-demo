@@ -12,6 +12,7 @@ from .cabinet_tools import (
     check_task_status,
     finish_fact_check,
     finish_task,
+    render_slides,
     send_inbox_message,
     submit_directive,
 )
@@ -35,4 +36,12 @@ fact_checker_mcp_server = create_sdk_mcp_server(
     name="cabinet",
     version="1.0.0",
     tools=[finish_fact_check],
+)
+
+# Slides server: render_slides — shared by Analyst, Supervisor, and Editor
+# so they can export and visually review PowerPoint slides.
+slides_mcp_server = create_sdk_mcp_server(
+    name="slides",
+    version="1.0.0",
+    tools=[render_slides],
 )

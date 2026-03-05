@@ -10,13 +10,14 @@ from __future__ import annotations
 from claude_agent_sdk import ClaudeAgentOptions
 
 from src import config
-from src.mcp_tools.server import analyst_mcp_server
+from src.mcp_tools.server import analyst_mcp_server, slides_mcp_server
 
 # Tool set for the Analyst
 ANALYST_TOOLS = [
     "Read", "Write", "Edit", "Bash", "Glob", "Grep",
     "WebSearch", "WebFetch",
     "mcp__cabinet__finish_task",
+    "mcp__slides__render_slides",
 ]
 
 
@@ -32,5 +33,8 @@ def build_analyst_options(
         permission_mode="acceptEdits",
         effort=effort,
         cwd=task_dir,
-        mcp_servers={"cabinet": analyst_mcp_server},
+        mcp_servers={
+            "cabinet": analyst_mcp_server,
+            "slides": slides_mcp_server,
+        },
     )

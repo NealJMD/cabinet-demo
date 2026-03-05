@@ -39,7 +39,14 @@ from src.mcp_tools.cabinet_tools import (
     clear_result_future,
     create_result_future,
 )
-from src.mcp_tools.server import analyst_mcp_server, fact_checker_mcp_server
+from src.mcp_tools.server import (
+    analyst_mcp_server,
+    fact_checker_mcp_server,
+    slides_mcp_server,
+)
+
+# Roles that get the render_slides tool for visual slide review
+_SLIDES_ROLES = {"supervisor", "editor"}
 
 logger = logging.getLogger(__name__)
 
@@ -80,11 +87,15 @@ async def run_analyst(
                     "Read", "Write", "Edit", "Bash", "Glob", "Grep",
                     "WebSearch", "WebFetch",
                     "mcp__cabinet__finish_task",
+                    "mcp__slides__render_slides",
                 ],
                 permission_mode="acceptEdits",
                 effort=task_state.effort,
                 cwd=str(task_dir),
-                mcp_servers={"cabinet": analyst_mcp_server},
+                mcp_servers={
+                    "cabinet": analyst_mcp_server,
+                    "slides": slides_mcp_server,
+                },
             ),
         ) as client:
             await client.query(prompt)
@@ -248,11 +259,16 @@ async def _run_stateless_reviewer(
     prompt_file = f"{role}.md"
     prompt = _build_review_prompt(task_state, task_dir, role, grade_mode=False)
 
-    # Determine tools based on role
+    # Determine tools and MCP servers based on role
     if role == "red_team":
         allowed_tools = ["Read", "Glob", "Grep", "WebSearch", "WebFetch"]
     else:
         allowed_tools = ["Read", "Glob", "Grep"]
+
+    mcp_servers: dict[str, Any] = {}
+    if role in _SLIDES_ROLES:
+        allowed_tools.append("mcp__slides__render_slides")
+        mcp_servers["slides"] = slides_mcp_server
 
     collected_text: list[str] = []
 
@@ -265,6 +281,7 @@ async def _run_stateless_reviewer(
             allowed_tools=allowed_tools,
             effort=task_state.effort,
             cwd=str(task_dir),
+            **({"mcp_servers": mcp_servers} if mcp_servers else {}),
         ),
     ):
         if isinstance(msg, AssistantMessage):
@@ -379,6 +396,11 @@ async def _run_stateless_grader(
     else:
         allowed_tools = ["Read", "Glob", "Grep"]
 
+    mcp_servers: dict[str, Any] = {}
+    if role in _SLIDES_ROLES:
+        allowed_tools.append("mcp__slides__render_slides")
+        mcp_servers["slides"] = slides_mcp_server
+
     collected_text: list[str] = []
 
     async for msg in query(
@@ -389,6 +411,7 @@ async def _run_stateless_grader(
             allowed_tools=allowed_tools,
             effort=task_state.effort,
             cwd=str(task_dir),
+            **({"mcp_servers": mcp_servers} if mcp_servers else {}),
         ),
     ):
         if isinstance(msg, AssistantMessage):

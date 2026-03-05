@@ -26,6 +26,9 @@ class TestAnalystOptions:
     def test_analyst_tools_include_finish_task(self) -> None:
         assert "mcp__cabinet__finish_task" in ANALYST_TOOLS
 
+    def test_analyst_tools_include_render_slides(self) -> None:
+        assert "mcp__slides__render_slides" in ANALYST_TOOLS
+
     def test_analyst_tools_include_bash(self) -> None:
         assert "Bash" in ANALYST_TOOLS
 
@@ -63,10 +66,22 @@ class TestReviewerOptions:
         assert "Write" not in tools
         assert "Bash" not in tools
 
+    def test_supervisor_has_render_slides(self) -> None:
+        tools = ROLE_TOOLS["supervisor"]
+        assert "mcp__slides__render_slides" in tools
+
     def test_editor_is_readonly(self) -> None:
         tools = ROLE_TOOLS["editor"]
         assert "Write" not in tools
         assert "Bash" not in tools
+
+    def test_editor_has_render_slides(self) -> None:
+        tools = ROLE_TOOLS["editor"]
+        assert "mcp__slides__render_slides" in tools
+
+    def test_red_team_no_render_slides(self) -> None:
+        tools = ROLE_TOOLS["red_team"]
+        assert "mcp__slides__render_slides" not in tools
 
     def test_red_team_has_web(self) -> None:
         tools = ROLE_TOOLS["red_team"]
@@ -75,12 +90,21 @@ class TestReviewerOptions:
         assert "Write" not in tools
 
     @patch("src.agents.committee.config.load_prompt", return_value="test prompt")
-    def test_build_reviewer_options(self, mock_load: None) -> None:
+    def test_build_reviewer_options_with_slides(self, mock_load: None) -> None:
         opts = build_reviewer_options(role="supervisor", effort="high", task_dir="/tmp/t")
         assert opts.effort == "high"
         assert opts.cwd == "/tmp/t"
         assert "Read" in opts.allowed_tools
+        assert "mcp__slides__render_slides" in opts.allowed_tools
+        assert opts.mcp_servers is not None
+        assert "slides" in opts.mcp_servers
         assert opts.system_prompt == EXPECTED_PRESET
+
+    @patch("src.agents.committee.config.load_prompt", return_value="test prompt")
+    def test_build_red_team_options_no_slides(self, mock_load: None) -> None:
+        opts = build_reviewer_options(role="red_team", effort="high", task_dir="/tmp/t")
+        # Red team should NOT get slides server
+        assert opts.mcp_servers is None or "slides" not in (opts.mcp_servers or {})
 
 
 class TestFactCheckerOptions:

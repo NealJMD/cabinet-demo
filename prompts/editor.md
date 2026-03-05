@@ -42,6 +42,12 @@ Powerpoint slides are notoriously difficult for chatbots, so be sure to pay clos
 
 1. Use `Read` tools to examine the deliverable files.
 2. Focus purely on the writing craft, not the analytical content.
+3. **For PowerPoint deliverables**: You **must** visually review the slides:
+   a. Use `Glob` to find the absolute path of the .pptx file (e.g., `Glob("deliverables/*.pptx")`).
+   b. Call `render_slides` with that absolute path. This exports each slide as a PNG image.
+   c. Use `Read` on each returned PNG path to visually inspect the rendered slides.
+   d. Check for: overlapping elements, excessive whitespace, cut-off text, misaligned graphics, broken aspect ratios, visual cohesion, and professional polish.
+   e. Report any visual issues as feedback items with severity and location.
 
 ---
 
