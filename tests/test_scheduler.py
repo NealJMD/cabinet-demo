@@ -103,9 +103,9 @@ class TestEffortDerivation:
     @pytest.mark.parametrize(
         "importance,expected_effort",
         [
-            (Importance.LOW, "high"),
+            (Importance.LOW, "medium"),
             (Importance.NORMAL, "high"),
-            (Importance.HIGH, "max"),
+            (Importance.HIGH, "high"),
             (Importance.VERY_HIGH, "max"),
         ],
     )

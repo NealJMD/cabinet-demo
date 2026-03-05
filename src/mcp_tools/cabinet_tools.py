@@ -43,7 +43,7 @@ def set_scheduler(scheduler: Any) -> None:
 
 def create_result_future(key: str) -> asyncio.Future:
     """Create a future that an MCP tool will resolve when called by an agent."""
-    loop = asyncio.get_event_loop()
+    loop = asyncio.get_running_loop()
     future = loop.create_future()
     _pending_results[key] = future
     return future

@@ -255,7 +255,13 @@ async def _run_stateless_reviewer(
     role: str,
     status_cb: StatusCallback,
 ) -> CommitteeFeedback:
-    """Invoke a stateless reviewer (Supervisor, Editor, Red Team) via query()."""
+    """Invoke a reviewer (Supervisor, Editor, Red Team).
+
+    Roles that need MCP servers (supervisor, editor) are run via
+    ClaudeSDKClient because query() prematurely closes its internal
+    task group, killing in-flight MCP tool call handlers. Roles without
+    MCP servers (red_team) continue to use the lighter-weight query().
+    """
     prompt_file = f"{role}.md"
     prompt = _build_review_prompt(task_state, task_dir, role, grade_mode=False)
 
@@ -271,25 +277,46 @@ async def _run_stateless_reviewer(
         mcp_servers["slides"] = slides_mcp_server
 
     collected_text: list[str] = []
+    logger.info("Spawning reviewer — role=%s, effort=%s, cwd=%s, has_mcp=%s", role, task_state.effort, task_dir, bool(mcp_servers))
 
-    logger.info("Spawning stateless reviewer — role=%s, effort=%s, cwd=%s", role, task_state.effort, task_dir)
-    async for msg in query(
-        prompt=prompt,
-        options=ClaudeAgentOptions(
-            model=config.AGENT_MODEL,
-            system_prompt=config.load_system_prompt(prompt_file),
-            allowed_tools=allowed_tools,
-            effort=task_state.effort,
-            cwd=str(task_dir),
-            **({"mcp_servers": mcp_servers} if mcp_servers else {}),
-        ),
-    ):
-        if isinstance(msg, AssistantMessage):
-            for block in msg.content:
-                if isinstance(block, TextBlock):
-                    collected_text.append(block.text)
-        if isinstance(msg, ResultMessage):
-            _accumulate_usage(task_state, msg)
+    if mcp_servers:
+        # Use ClaudeSDKClient for roles with MCP servers
+        async with ClaudeSDKClient(
+            options=ClaudeAgentOptions(
+                model=config.AGENT_MODEL,
+                system_prompt=config.load_system_prompt(prompt_file),
+                allowed_tools=allowed_tools,
+                effort=task_state.effort,
+                cwd=str(task_dir),
+                mcp_servers=mcp_servers,
+            ),
+        ) as client:
+            await client.query(prompt)
+            async for msg in client.receive_response():
+                if isinstance(msg, AssistantMessage):
+                    for block in msg.content:
+                        if isinstance(block, TextBlock):
+                            collected_text.append(block.text)
+                if isinstance(msg, ResultMessage):
+                    _accumulate_usage(task_state, msg)
+    else:
+        # Use lightweight query() for roles without MCP servers
+        async for msg in query(
+            prompt=prompt,
+            options=ClaudeAgentOptions(
+                model=config.AGENT_MODEL,
+                system_prompt=config.load_system_prompt(prompt_file),
+                allowed_tools=allowed_tools,
+                effort=task_state.effort,
+                cwd=str(task_dir),
+            ),
+        ):
+            if isinstance(msg, AssistantMessage):
+                for block in msg.content:
+                    if isinstance(block, TextBlock):
+                        collected_text.append(block.text)
+            if isinstance(msg, ResultMessage):
+                _accumulate_usage(task_state, msg)
 
     logger.info("Reviewer %s finished — response length: %d chars", role, sum(len(t) for t in collected_text))
     return _parse_feedback(role, "\n".join(collected_text))
@@ -388,7 +415,7 @@ async def _run_stateless_grader(
     task_dir: Path,
     role: str,
 ) -> CommitteeGrade:
-    """Invoke a stateless grader via query()."""
+    """Invoke a grader. Uses ClaudeSDKClient for roles with MCP servers."""
     prompt = _build_review_prompt(task_state, task_dir, role, grade_mode=True)
 
     if role == "red_team":
@@ -403,23 +430,42 @@ async def _run_stateless_grader(
 
     collected_text: list[str] = []
 
-    async for msg in query(
-        prompt=prompt,
-        options=ClaudeAgentOptions(
-            model=config.AGENT_MODEL,
-            system_prompt=config.load_system_prompt(f"{role}.md"),
-            allowed_tools=allowed_tools,
-            effort=task_state.effort,
-            cwd=str(task_dir),
-            **({"mcp_servers": mcp_servers} if mcp_servers else {}),
-        ),
-    ):
-        if isinstance(msg, AssistantMessage):
-            for block in msg.content:
-                if isinstance(block, TextBlock):
-                    collected_text.append(block.text)
-        if isinstance(msg, ResultMessage):
-            _accumulate_usage(task_state, msg)
+    if mcp_servers:
+        async with ClaudeSDKClient(
+            options=ClaudeAgentOptions(
+                model=config.AGENT_MODEL,
+                system_prompt=config.load_system_prompt(f"{role}.md"),
+                allowed_tools=allowed_tools,
+                effort=task_state.effort,
+                cwd=str(task_dir),
+                mcp_servers=mcp_servers,
+            ),
+        ) as client:
+            await client.query(prompt)
+            async for msg in client.receive_response():
+                if isinstance(msg, AssistantMessage):
+                    for block in msg.content:
+                        if isinstance(block, TextBlock):
+                            collected_text.append(block.text)
+                if isinstance(msg, ResultMessage):
+                    _accumulate_usage(task_state, msg)
+    else:
+        async for msg in query(
+            prompt=prompt,
+            options=ClaudeAgentOptions(
+                model=config.AGENT_MODEL,
+                system_prompt=config.load_system_prompt(f"{role}.md"),
+                allowed_tools=allowed_tools,
+                effort=task_state.effort,
+                cwd=str(task_dir),
+            ),
+        ):
+            if isinstance(msg, AssistantMessage):
+                for block in msg.content:
+                    if isinstance(block, TextBlock):
+                        collected_text.append(block.text)
+            if isinstance(msg, ResultMessage):
+                _accumulate_usage(task_state, msg)
 
     return _parse_grade(role, "\n".join(collected_text))
 
