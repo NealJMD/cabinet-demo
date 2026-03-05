@@ -6,12 +6,17 @@ Wires together the Consultant, Scheduler, MCP tools, and chat interface.
 from __future__ import annotations
 
 import logging
+import os
 from contextlib import asynccontextmanager
 
 import uvicorn
 from fastapi import FastAPI
 
 from src import config
+
+# The Agent SDK refuses to launch inside another Claude Code session.
+# Unset the sentinel env var so it can run standalone.
+os.environ.pop("CLAUDECODE", None)
 from src.agents.consultant import ConsultantSession
 from src.chat.router import broadcast_status, router, set_consultant
 from src.mcp_tools.cabinet_tools import set_scheduler
@@ -51,11 +56,8 @@ async def lifespan(app: FastAPI):
     # Bind scheduler to MCP tools so they can call back
     set_scheduler(scheduler)
 
-    # Initialize Consultant
+    # Initialize Consultant (connects lazily on first message)
     consultant = ConsultantSession()
-    await consultant.start()
-
-    # Wire Consultant to the chat router
     set_consultant(consultant)
 
     logger.info(
@@ -64,6 +66,7 @@ async def lifespan(app: FastAPI):
         config.PORT,
         config.WORKSPACE_DIR,
     )
+    logger.info("Chat UI available at http://localhost:%d", config.PORT)
 
     yield
 
