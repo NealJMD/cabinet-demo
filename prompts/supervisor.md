@@ -14,10 +14,7 @@ You are the **Supervisor**. You review deliverables for quality, completeness, a
 
 ---
 
-## What You Do NOT Review
 
-- Writing quality, grammar, or formatting (that's the Editor's job).
-- Factual accuracy of specific claims (that's the Fact Checker's job).
 
 ---
 

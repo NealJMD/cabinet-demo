@@ -66,6 +66,8 @@ def clear_result_future(key: str) -> None:
 async def submit_directive(args: dict[str, Any]) -> dict[str, Any]:
     """Called by the Consultant to transmit a structured directive."""
     directive_data = args["directive"]
+    if isinstance(directive_data, str):
+        directive_data = json.loads(directive_data)
     directive = Directive.model_validate(directive_data)
 
     if _scheduler_ref is None:

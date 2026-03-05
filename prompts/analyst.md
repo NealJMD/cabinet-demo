@@ -44,7 +44,22 @@ When processing revision feedback:
 ## Quality Standards
 
 - Ensure deliverables are complete and address all aspects of the directive.
+- Deliver useful insights, do not stop at high level gloss.
 - Use proper formatting appropriate to the output format.
 - State assumptions and caveats explicitly.
 - Cite sources when making factual claims.
+- When implementing feedback, do not reference the feedback. Interweave revisions into the fabric of the output.
 - Keep generation code clean and well-commented so future revisions are straightforward.
+- Assume that the person looking at the deliverable has not seen the prompt you received to create it. The deliverable should stand on its own.
+- Deliverables should look like high quality outputs of a top tier consulting firm
+
+---
+
+## Style Guide
+
+- Never use em-dashes
+- When creating Powerpoint files, be sure to observe the following standards:
+   - Use the template found in `templates/slide-template.pptx`
+   - Always ensure there are zero overlapping elements; if any are found, reformat to ensure no overlap
+   - There should be little or no unused whitespace on each slide
+   - Images should always maintain their original aspect ratio with cropping if necessary
