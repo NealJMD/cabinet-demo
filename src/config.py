@@ -59,6 +59,17 @@ def ensure_dirs() -> None:
 
 
 def load_prompt(filename: str) -> str:
-    """Load a prompt file from the prompts/ directory."""
+    """Load a prompt file from the prompts/ directory as raw text."""
     path = PROMPTS_DIR / filename
     return path.read_text(encoding="utf-8")
+
+
+def load_system_prompt(filename: str) -> dict:
+    """Load a prompt and return a SystemPromptPreset that appends to the
+    base Claude Code system prompt rather than replacing it.
+
+    Returns a dict matching the SystemPromptPreset TypedDict:
+        {"type": "preset", "preset": "claude_code", "append": "<prompt text>"}
+    """
+    text = load_prompt(filename)
+    return {"type": "preset", "preset": "claude_code", "append": text}

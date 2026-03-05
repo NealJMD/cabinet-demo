@@ -14,6 +14,13 @@ from src.agents.analyst import ANALYST_TOOLS, build_analyst_options
 from src.agents.committee import ROLE_TOOLS, build_reviewer_options
 from src.agents.fact_checker import FACT_CHECKER_TOOLS, build_fact_checker_options
 
+# Expected SystemPromptPreset structure when appending to claude_code base prompt
+EXPECTED_PRESET = {
+    "type": "preset",
+    "preset": "claude_code",
+    "append": "test prompt",
+}
+
 
 class TestAnalystOptions:
     def test_analyst_tools_include_finish_task(self) -> None:
@@ -42,9 +49,9 @@ class TestAnalystOptions:
         assert opts.permission_mode == "acceptEdits"
 
     @patch("src.agents.analyst.config.load_prompt", return_value="test prompt")
-    def test_build_options_sets_system_prompt(self, mock_load: None) -> None:
+    def test_build_options_appends_system_prompt(self, mock_load: None) -> None:
         opts = build_analyst_options(effort="high", task_dir="/tmp/test")
-        assert opts.system_prompt == "test prompt"
+        assert opts.system_prompt == EXPECTED_PRESET
 
 
 class TestReviewerOptions:
@@ -73,7 +80,7 @@ class TestReviewerOptions:
         assert opts.effort == "high"
         assert opts.cwd == "/tmp/t"
         assert "Read" in opts.allowed_tools
-        assert opts.system_prompt == "test prompt"
+        assert opts.system_prompt == EXPECTED_PRESET
 
 
 class TestFactCheckerOptions:
@@ -92,4 +99,4 @@ class TestFactCheckerOptions:
         opts = build_fact_checker_options(effort="max", task_dir="/tmp/fc")
         assert opts.effort == "max"
         assert opts.permission_mode == "acceptEdits"
-        assert opts.system_prompt == "test prompt"
+        assert opts.system_prompt == EXPECTED_PRESET

@@ -71,7 +71,7 @@ async def run_analyst(
         async with ClaudeSDKClient(
             options=ClaudeAgentOptions(
                 model=config.AGENT_MODEL,
-                system_prompt=config.load_prompt("analyst.md"),
+                system_prompt=config.load_system_prompt("analyst.md"),
                 allowed_tools=[
                     "Read", "Write", "Edit", "Bash", "Glob", "Grep",
                     "WebSearch", "WebFetch",
@@ -254,7 +254,7 @@ async def _run_stateless_reviewer(
         prompt=prompt,
         options=ClaudeAgentOptions(
             model=config.AGENT_MODEL,
-            system_prompt=config.load_prompt(prompt_file),
+            system_prompt=config.load_system_prompt(prompt_file),
             allowed_tools=allowed_tools,
             effort=task_state.effort,
             cwd=str(task_dir),
@@ -283,7 +283,7 @@ async def _run_fact_checker(
         async with ClaudeSDKClient(
             options=ClaudeAgentOptions(
                 model=config.AGENT_MODEL,
-                system_prompt=config.load_prompt("fact_checker.md"),
+                system_prompt=config.load_system_prompt("fact_checker.md"),
                 allowed_tools=[
                     "Read", "Glob", "Grep", "WebSearch", "WebFetch", "Bash",
                     "mcp__cabinet__finish_fact_check",
@@ -376,7 +376,7 @@ async def _run_stateless_grader(
         prompt=prompt,
         options=ClaudeAgentOptions(
             model=config.AGENT_MODEL,
-            system_prompt=config.load_prompt(f"{role}.md"),
+            system_prompt=config.load_system_prompt(f"{role}.md"),
             allowed_tools=allowed_tools,
             effort=task_state.effort,
             cwd=str(task_dir),
@@ -405,7 +405,7 @@ async def _run_fact_checker_grade(
         async with ClaudeSDKClient(
             options=ClaudeAgentOptions(
                 model=config.AGENT_MODEL,
-                system_prompt=config.load_prompt("fact_checker.md"),
+                system_prompt=config.load_system_prompt("fact_checker.md"),
                 allowed_tools=[
                     "Read", "Glob", "Grep", "WebSearch", "WebFetch", "Bash",
                     "mcp__cabinet__finish_fact_check",

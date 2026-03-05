@@ -27,7 +27,7 @@ def build_analyst_options(
     """Build ClaudeAgentOptions for an Analyst session."""
     return ClaudeAgentOptions(
         model=config.AGENT_MODEL,
-        system_prompt=config.load_prompt("analyst.md"),
+        system_prompt=config.load_system_prompt("analyst.md"),
         allowed_tools=ANALYST_TOOLS,
         permission_mode="acceptEdits",
         effort=effort,
