@@ -16,10 +16,8 @@ from typing import Any, Callable, Awaitable
 
 from src import config
 from src.models import (
-    CommitteeGrade,
     Directive,
     FeedbackRound,
-    GradeResult,
     Importance,
     OverallAssessment,
     PipelineStage,
@@ -31,7 +29,6 @@ from src.scheduler.pipeline import (
     StatusCallback,
     run_analyst,
     run_committee_feedback,
-    run_committee_grading,
 )
 
 logger = logging.getLogger(__name__)
@@ -142,16 +139,20 @@ class Scheduler:
         self._log_event(task_id, "ANALYSIS", "Analyst completed")
 
         # ── FEEDBACK / REVISION LOOP ──────────────────────────────────
+        # Loop structure: FEEDBACK -> (break if all pass) -> REVISION -> repeat
+        # The committee reviews and provides feedback (including pass/fail).
+        # If any member says needs_revision, the Analyst revises then the
+        # committee reviews again. No separate grading stage.
         committee = config.COMMITTEE_MEMBERS.get(state.importance.value, ["supervisor"])
 
         while state.revision_round < state.max_rounds:
             if self._check_inbox(state):
                 return
 
-            # FEEDBACK
+            # FEEDBACK (all committee members run in parallel)
             state.stage = PipelineStage.FEEDBACK
             self._persist_state(state)
-            self._log_event(task_id, "FEEDBACK", f"Starting committee (round {state.revision_round + 1})")
+            self._log_event(task_id, "FEEDBACK", f"Starting committee review (round {state.revision_round + 1}/{state.max_rounds})")
 
             feedback_round = await run_committee_feedback(
                 state, task_dir, committee, self._status_callback
@@ -159,56 +160,36 @@ class Scheduler:
             state.feedback_history.append(feedback_round)
             self._persist_state(state)
 
-            # Check if all pass
+            # Check if all pass -- if so, skip revision and deliver
             if self._all_pass(feedback_round, committee):
                 self._log_event(task_id, "FEEDBACK", "All committee members passed")
                 break
 
+            # Increment revision counter
             state.revision_round += 1
 
+            # Check if we've hit the revision cap
             if state.revision_round >= state.max_rounds:
                 self._log_event(
                     task_id, "FEEDBACK",
-                    f"Revision cap reached ({state.max_rounds} rounds)"
+                    f"Revision cap reached ({state.max_rounds} rounds). Delivering current version."
                 )
                 break
 
-            # REVISION
+            # REVISION -- Analyst addresses the feedback
             if self._check_inbox(state):
                 return
 
             state.stage = PipelineStage.REVISION
             self._persist_state(state)
-            self._log_event(task_id, "REVISION", f"Starting revision (round {state.revision_round})")
+            self._log_event(task_id, "REVISION", f"Analyst revising (round {state.revision_round}/{state.max_rounds})")
 
             await run_analyst(state, task_dir, self._status_callback, is_revision=True)
             self._persist_state(state)
+            self._log_event(task_id, "REVISION", "Analyst revision completed")
 
-            # GRADING
-            if self._check_inbox(state):
-                return
-
-            state.stage = PipelineStage.GRADING
-            self._persist_state(state)
-            self._log_event(task_id, "GRADING", f"Grading revision (round {state.revision_round})")
-
-            grades = await run_committee_grading(
-                state, task_dir, committee, self._status_callback
-            )
-
-            # Update passes
-            all_pass = True
-            for role, grade in grades.items():
-                passed = grade.result == GradeResult.PASS
-                state.committee_passes[role] = passed
-                if not passed:
-                    all_pass = False
-
-            self._persist_state(state)
-
-            if all_pass:
-                self._log_event(task_id, "GRADING", "All committee members passed after revision")
-                break
+            # Loop back to FEEDBACK -- committee will re-review,
+            # comparing against their prior feedback
 
         # ── DELIVERY ──────────────────────────────────────────────────
         state.stage = PipelineStage.DELIVERY

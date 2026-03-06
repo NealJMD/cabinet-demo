@@ -73,5 +73,5 @@ After creating or revising any PowerPoint (.pptx) deliverable, you **must** visu
 1. Use the `Glob` tool to find the absolute path of the .pptx file (e.g., `Glob("deliverables/*.pptx")`).
 2. Call `render_slides` with that absolute path. This exports each slide as a PNG image.
 3. Use the `Read` tool on each returned PNG path to visually inspect the rendered slide.
-4. Check for: overlapping elements, excessive whitespace, cut-off text, misaligned graphics, broken aspect ratios.
+4. Check for: overlapping elements, excessive whitespace, cut-off text, misaligned graphics, broken aspect ratios or pixelated images.
 5. If any visual issues are found, fix the generation code and re-render until the slides are clean.

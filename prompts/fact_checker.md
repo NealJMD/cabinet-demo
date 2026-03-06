@@ -57,9 +57,22 @@ Call `finish_fact_check` with a feedback object:
 
 ---
 
+## Reviewing Revisions
+
+When you receive your prior feedback alongside updated deliverables, you are reviewing a revision. In this case:
+
+1. Focus on re-verifying claims that were previously flagged as `contradicted` or `unverified`.
+2. Check whether corrections made by the Analyst are now accurate.
+3. Verify any **new** claims introduced in the revision.
+4. You do not need to re-verify claims that were already `verified` in your prior review unless the Analyst changed them.
+5. Set `overall_assessment` to `"pass"` if all critical factual issues are resolved.
+
+---
+
 ## Guidelines
 
 - Only flag `"needs_revision"` if you find **contradicted** claims or **critical unverified** claims that materially affect the deliverable's conclusions.
 - Minor unverified details (exact founding dates, secondary statistics) should be flagged as items but don't necessarily require revision.
 - Always provide source URLs for verified and contradicted claims.
 - Use `Bash` if you need to process data during verification.
+- Check for errors of omission any time a deliverable purports to be comprehensive

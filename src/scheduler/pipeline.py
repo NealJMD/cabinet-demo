@@ -18,7 +18,6 @@ from claude_agent_sdk import (
     AssistantMessage,
     ResultMessage,
     TextBlock,
-    ToolUseBlock,
     query,
 )
 
@@ -27,10 +26,7 @@ from src.models import (
     AgentRole,
     AnalystCompletion,
     CommitteeFeedback,
-    CommitteeGrade,
-    Directive,
     FeedbackRound,
-    GradeResult,
     OverallAssessment,
     TaskState,
     TokenUsage,
@@ -200,42 +196,39 @@ async def run_committee_feedback(
     members: list[str],
     status_cb: StatusCallback,
 ) -> FeedbackRound:
-    """Run the feedback committee. Stateless members run in parallel."""
+    """Run ALL committee members in parallel (including Fact Checker).
+
+    On revision rounds, each member receives their prior feedback so they
+    can compare and implicitly grade the revision while also providing any
+    new feedback items.
+    """
     round_num = task_state.revision_round + 1
     feedback_round = FeedbackRound(round=round_num)
 
-    # Split into stateless (parallel) and stateful (sequential)
-    stateless = [m for m in members if m not in ("fact_checker",)]
-    stateful = [m for m in members if m == "fact_checker"]
+    is_revision = len(task_state.feedback_history) > 0
+    review_type = "re-reviewing" if is_revision else "reviewing"
 
-    # Run stateless members in parallel
-    if stateless:
-        await status_cb(
-            task_state.task_id,
-            "FEEDBACK",
-            f"Committee reviewing (round {round_num}/{task_state.max_rounds})...",
-        )
-        tasks = [
-            _run_stateless_reviewer(task_state, task_dir, role, status_cb)
-            for role in stateless
-        ]
-        results = await asyncio.gather(*tasks, return_exceptions=True)
+    await status_cb(
+        task_state.task_id,
+        "FEEDBACK",
+        f"Committee {review_type} (round {round_num}/{task_state.max_rounds})...",
+    )
 
-        for role, result in zip(stateless, results):
-            if isinstance(result, Exception):
-                logger.error("Reviewer %s failed: %s", role, result)
-                continue
-            setattr(feedback_round, role, result)
+    # Build tasks for ALL members in parallel
+    tasks = []
+    for role in members:
+        if role == "fact_checker":
+            tasks.append(_run_fact_checker(task_state, task_dir, status_cb))
+        else:
+            tasks.append(_run_stateless_reviewer(task_state, task_dir, role, status_cb))
 
-    # Run Fact Checker sequentially (stateful, needs finish_fact_check)
-    for role in stateful:
-        await status_cb(
-            task_state.task_id,
-            "FEEDBACK",
-            f"Fact Checker verifying claims (round {round_num}/{task_state.max_rounds})...",
-        )
-        result = await _run_fact_checker(task_state, task_dir, status_cb)
-        feedback_round.fact_checker = result
+    results = await asyncio.gather(*tasks, return_exceptions=True)
+
+    for role, result in zip(members, results):
+        if isinstance(result, Exception):
+            logger.exception("Reviewer %s failed", role, exc_info=result)
+            continue
+        setattr(feedback_round, role, result)
 
     # Persist feedback
     feedback_dir = task_dir / "feedback"
@@ -263,7 +256,7 @@ async def _run_stateless_reviewer(
     MCP servers (red_team) continue to use the lighter-weight query().
     """
     prompt_file = f"{role}.md"
-    prompt = _build_review_prompt(task_state, task_dir, role, grade_mode=False)
+    prompt = _build_review_prompt(task_state, task_dir, role)
 
     # Determine tools and MCP servers based on role
     if role == "red_team":
@@ -328,7 +321,7 @@ async def _run_fact_checker(
     status_cb: StatusCallback,
 ) -> CommitteeFeedback:
     """Run the Fact Checker as a ClaudeSDKClient session."""
-    prompt = _build_review_prompt(task_state, task_dir, "fact_checker", grade_mode=False)
+    prompt = _build_review_prompt(task_state, task_dir, "fact_checker")
     future = create_result_future("finish_fact_check")
 
     try:
@@ -365,158 +358,6 @@ async def _run_fact_checker(
     return feedback
 
 
-# ── Committee (Grade Mode) ────────────────────────────────────────────────────
-
-
-async def run_committee_grading(
-    task_state: TaskState,
-    task_dir: Path,
-    members: list[str],
-    status_cb: StatusCallback,
-) -> dict[str, CommitteeGrade]:
-    """Run the committee in grade mode after a revision."""
-    round_num = task_state.revision_round
-    await status_cb(
-        task_state.task_id,
-        "GRADING",
-        f"Committee grading revision (round {round_num}/{task_state.max_rounds})...",
-    )
-
-    stateless = [m for m in members if m != "fact_checker"]
-    grades: dict[str, CommitteeGrade] = {}
-
-    # Run stateless graders in parallel
-    if stateless:
-        tasks = [
-            _run_stateless_grader(task_state, task_dir, role)
-            for role in stateless
-        ]
-        results = await asyncio.gather(*tasks, return_exceptions=True)
-        for role, result in zip(stateless, results):
-            if isinstance(result, Exception):
-                logger.error("Grader %s failed: %s", role, result)
-                grades[role] = CommitteeGrade(
-                    agent=AgentRole(role),
-                    result=GradeResult.PASS,
-                )
-            else:
-                grades[role] = result
-
-    # Fact Checker grade mode
-    if "fact_checker" in members:
-        fc_grade = await _run_fact_checker_grade(task_state, task_dir, status_cb)
-        grades["fact_checker"] = fc_grade
-
-    return grades
-
-
-async def _run_stateless_grader(
-    task_state: TaskState,
-    task_dir: Path,
-    role: str,
-) -> CommitteeGrade:
-    """Invoke a grader. Uses ClaudeSDKClient for roles with MCP servers."""
-    prompt = _build_review_prompt(task_state, task_dir, role, grade_mode=True)
-
-    if role == "red_team":
-        allowed_tools = ["Read", "Glob", "Grep", "WebSearch", "WebFetch"]
-    else:
-        allowed_tools = ["Read", "Glob", "Grep"]
-
-    mcp_servers: dict[str, Any] = {}
-    if role in _SLIDES_ROLES:
-        allowed_tools.append("mcp__slides__render_slides")
-        mcp_servers["slides"] = slides_mcp_server
-
-    collected_text: list[str] = []
-
-    if mcp_servers:
-        async with ClaudeSDKClient(
-            options=ClaudeAgentOptions(
-                model=config.AGENT_MODEL,
-                system_prompt=config.load_system_prompt(f"{role}.md"),
-                allowed_tools=allowed_tools,
-                effort=task_state.effort,
-                cwd=str(task_dir),
-                mcp_servers=mcp_servers,
-            ),
-        ) as client:
-            await client.query(prompt)
-            async for msg in client.receive_response():
-                if isinstance(msg, AssistantMessage):
-                    for block in msg.content:
-                        if isinstance(block, TextBlock):
-                            collected_text.append(block.text)
-                if isinstance(msg, ResultMessage):
-                    _accumulate_usage(task_state, msg)
-    else:
-        async for msg in query(
-            prompt=prompt,
-            options=ClaudeAgentOptions(
-                model=config.AGENT_MODEL,
-                system_prompt=config.load_system_prompt(f"{role}.md"),
-                allowed_tools=allowed_tools,
-                effort=task_state.effort,
-                cwd=str(task_dir),
-            ),
-        ):
-            if isinstance(msg, AssistantMessage):
-                for block in msg.content:
-                    if isinstance(block, TextBlock):
-                        collected_text.append(block.text)
-            if isinstance(msg, ResultMessage):
-                _accumulate_usage(task_state, msg)
-
-    return _parse_grade(role, "\n".join(collected_text))
-
-
-async def _run_fact_checker_grade(
-    task_state: TaskState,
-    task_dir: Path,
-    status_cb: StatusCallback,
-) -> CommitteeGrade:
-    """Run the Fact Checker in grade mode as a ClaudeSDKClient session."""
-    prompt = _build_review_prompt(task_state, task_dir, "fact_checker", grade_mode=True)
-    future = create_result_future("finish_fact_check")
-
-    try:
-        async with ClaudeSDKClient(
-            options=ClaudeAgentOptions(
-                model=config.AGENT_MODEL,
-                system_prompt=config.load_system_prompt("fact_checker.md"),
-                allowed_tools=[
-                    "Read", "Glob", "Grep", "WebSearch", "WebFetch", "Bash",
-                    "mcp__cabinet__finish_fact_check",
-                ],
-                permission_mode="acceptEdits",
-                effort=task_state.effort,
-                cwd=str(task_dir),
-                mcp_servers={"cabinet": fact_checker_mcp_server},
-            ),
-        ) as client:
-            await client.query(prompt)
-            async for msg in client.receive_response():
-                _accumulate_usage(task_state, msg)
-
-        feedback = await asyncio.wait_for(future, timeout=5.0)
-        # Convert feedback to grade
-        return CommitteeGrade(
-            agent=AgentRole.FACT_CHECKER,
-            result=(
-                GradeResult.PASS
-                if feedback.overall_assessment == OverallAssessment.PASS
-                else GradeResult.NEEDS_REVISION
-            ),
-        )
-    except asyncio.TimeoutError:
-        return CommitteeGrade(
-            agent=AgentRole.FACT_CHECKER,
-            result=GradeResult.PASS,
-        )
-    finally:
-        clear_result_future("finish_fact_check")
-
-
 # ── Prompt builders ───────────────────────────────────────────────────────────
 
 
@@ -524,9 +365,13 @@ def _build_review_prompt(
     state: TaskState,
     task_dir: Path,
     role: str,
-    grade_mode: bool,
 ) -> str:
-    """Build the prompt for a committee member."""
+    """Build the prompt for a committee member.
+
+    On the first review round, the prompt just asks for standard feedback.
+    On revision rounds, it includes the member's prior feedback so they
+    can assess what was resolved and provide any remaining/new items.
+    """
     directive = state.directive
     if directive is None:
         return "Error: no directive."
@@ -542,22 +387,26 @@ def _build_review_prompt(
     if role == "supervisor" and state.work_summary:
         parts.append(f"\n\n# Analyst Work Summary\n\n{state.work_summary}")
 
-    if grade_mode and state.feedback_history:
-        # Provide prior feedback from this reviewer
+    if state.feedback_history:
+        # Revision review: include this member's prior feedback
         latest = state.feedback_history[-1]
         prior = getattr(latest, role, None)
         if prior:
             parts.append(
-                f"\n\n# Your Prior Feedback\n\n{prior.model_dump_json(indent=2)}"
+                f"\n\n# Your Prior Feedback (Round {latest.round})\n\n"
+                f"{prior.model_dump_json(indent=2)}"
             )
         parts.append(
-            "\n\n# Grade Instructions\n\n"
-            "The Analyst has revised the deliverables based on feedback. "
-            "Compare the new version against your prior feedback. "
-            "Return JSON with result 'pass' or 'needs_revision', listing resolved "
-            "and unresolved items per the grade schema."
+            "\n\n# Review Instructions\n\n"
+            "The Analyst has revised the deliverables based on committee feedback. "
+            "Review the updated deliverables, comparing against your prior feedback above. "
+            "Note which prior issues have been resolved and which remain. "
+            "Also identify any new issues introduced in this revision. "
+            "Return your feedback as JSON matching the feedback schema, with "
+            "overall_assessment 'pass' or 'needs_revision'."
         )
     else:
+        # First review
         parts.append(
             "\n\n# Review Instructions\n\n"
             "Review the deliverable files in the task directory using your Read tools. "
@@ -584,21 +433,6 @@ def _parse_feedback(role: str, text: str) -> CommitteeFeedback:
         agent=AgentRole(role),
         overall_assessment=OverallAssessment.PASS,
         items=[],
-    )
-
-
-def _parse_grade(role: str, text: str) -> CommitteeGrade:
-    """Parse structured JSON grade from a grader's text response."""
-    json_str = _extract_json(text)
-    if json_str:
-        try:
-            return CommitteeGrade.model_validate_json(json_str)
-        except Exception:
-            logger.warning("Failed to parse %s grade JSON, using fallback", role)
-
-    return CommitteeGrade(
-        agent=AgentRole(role),
-        result=GradeResult.PASS,
     )
 
 

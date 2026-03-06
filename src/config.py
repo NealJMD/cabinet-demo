@@ -31,10 +31,10 @@ LOG_LEVEL: str = os.environ.get("LOG_LEVEL", "INFO")
 
 # ── Effort mapping (importance → SDK effort parameter) ────────────────────────
 EFFORT_MAP: dict[str, str] = {
-    "low": "high",
+    "low": "medium",
     "normal": "high",
-    "high": "max",
-    "very_high": "max",
+    "high": "high",
+    "very_high": "high",
 }
 
 # ── Revision limits by importance ─────────────────────────────────────────────

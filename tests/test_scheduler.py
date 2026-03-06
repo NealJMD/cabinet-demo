@@ -17,7 +17,6 @@ from src.models import (
     Directive,
     DirectiveType,
     FeedbackRound,
-    GradeResult,
     Importance,
     OverallAssessment,
     PipelineStage,
@@ -106,7 +105,7 @@ class TestEffortDerivation:
             (Importance.LOW, "medium"),
             (Importance.NORMAL, "high"),
             (Importance.HIGH, "high"),
-            (Importance.VERY_HIGH, "max"),
+            (Importance.VERY_HIGH, "high"),
         ],
     )
     async def test_effort_mapping(

@@ -29,7 +29,6 @@ class PipelineStage(str, Enum):
     ANALYSIS = "ANALYSIS"
     FEEDBACK = "FEEDBACK"
     REVISION = "REVISION"
-    GRADING = "GRADING"
     DELIVERY = "DELIVERY"
     COMPLETE = "COMPLETE"
 
@@ -212,7 +211,6 @@ class TaskState(BaseModel):
     deliverable_paths: list[str] = Field(default_factory=list)
     working_file_paths: list[str] = Field(default_factory=list)
     feedback_history: list[FeedbackRound] = Field(default_factory=list)
-    committee_passes: dict[str, bool] = Field(default_factory=dict)
     token_usage: TokenUsage = Field(default_factory=TokenUsage)
     stopped: bool = False
     error: str | None = None

@@ -29,8 +29,6 @@ Ask yourself:
 
 ## Output Format
 
-### Feedback Mode
-
 Return your feedback as JSON:
 
 ```json
@@ -49,22 +47,14 @@ Return your feedback as JSON:
 }
 ```
 
-### Grade Mode
+### Reviewing Revisions
 
-After a revision, return:
+When you receive your prior feedback alongside updated deliverables, you are reviewing a revision. In this case:
 
-```json
-{
-  "agent": "red_team",
-  "result": "pass" or "needs_revision",
-  "resolved_items": ["items that were adequately addressed"],
-  "unresolved_items": [
-    {
-      "original_item": "the original challenge",
-      "explanation": "why it remains unresolved"
-    }
-  ]
-}
-```
+1. Compare the updated deliverables against each item in your prior feedback.
+2. Assess whether the Analyst adequately addressed your challenges.
+3. Flag any issues that remain unresolved with appropriate severity.
+4. Identify any **new** weaknesses, risks, or logical flaws introduced in the revision.
+5. Set `overall_assessment` to `"pass"` if all critical challenges are resolved, or `"needs_revision"` if major risks remain.
 
 Only return `"needs_revision"` if there are **critical** logical flaws or **major** unaddressed risks. Adversarial challenges that the Analyst reasonably acknowledges as limitations should receive a pass.

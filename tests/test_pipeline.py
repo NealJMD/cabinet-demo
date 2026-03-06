@@ -8,26 +8,15 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from src.models import (
-    AnalystCompletion,
-    CommitteeFeedback,
-    Directive,
-    DirectiveType,
-    FeedbackRound,
-    Importance,
     OverallAssessment,
-    PipelineStage,
-    TaskState,
-    TokenUsage,
 )
 from src.scheduler.pipeline import (
     _extract_json,
     _parse_feedback,
-    _parse_grade,
     _recover_analyst_completion,
 )
 
@@ -97,33 +86,6 @@ class TestFeedbackParsing:
         text = "This is not JSON at all"
         feedback = _parse_feedback("supervisor", text)
         assert feedback.overall_assessment == OverallAssessment.PASS
-
-
-class TestGradeParsing:
-    """Test parsing of committee grades from text."""
-
-    def test_parse_pass_grade(self) -> None:
-        text = json.dumps({
-            "agent": "supervisor",
-            "result": "pass",
-            "resolved_items": ["issue 1"],
-            "unresolved_items": [],
-        })
-        grade = _parse_grade("supervisor", text)
-        assert grade.result.value == "pass"
-
-    def test_parse_needs_revision_grade(self) -> None:
-        text = json.dumps({
-            "agent": "editor",
-            "result": "needs_revision",
-            "resolved_items": [],
-            "unresolved_items": [
-                {"original_item": "clarity issue", "explanation": "still unclear"}
-            ],
-        })
-        grade = _parse_grade("editor", text)
-        assert grade.result.value == "needs_revision"
-        assert len(grade.unresolved_items) == 1
 
 
 class TestAnalystRecovery:

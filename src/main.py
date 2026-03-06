@@ -30,6 +30,12 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
+# Suppress noisy WebSocket keepalive pings and uvicorn access logs
+# while keeping application-level logs at the configured level.
+for _noisy_logger in ("websockets", "websockets.client", "websockets.server",
+                       "uvicorn.access", "httpcore", "httpx"):
+    logging.getLogger(_noisy_logger).setLevel(logging.WARNING)
+
 # ── Shared instances ──────────────────────────────────────────────────────────
 
 scheduler: Scheduler | None = None
