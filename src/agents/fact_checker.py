@@ -1,34 +1,23 @@
-"""Fact Checker agent session management.
+"""Fact Checker agent configuration.
 
-The Fact Checker runs as a ClaudeSDKClient session with web search
-access. It signals completion via the finish_fact_check MCP tool.
+The Fact Checker is now a stateless query() call like other committee
+members. Its tool set and prompt are defined in committee.py alongside
+the other reviewer roles.
+
+This module re-exports the relevant constants for backward compatibility.
 """
 
 from __future__ import annotations
 
-from claude_agent_sdk import ClaudeAgentOptions
+from src.agents.committee import ROLE_TOOLS, build_reviewer_options
 
-from src import config
-from src.mcp_tools.server import fact_checker_mcp_server
-
-# Tool set for the Fact Checker
-FACT_CHECKER_TOOLS = [
-    "Read", "Glob", "Grep", "WebSearch", "WebFetch", "Bash",
-    "mcp__cabinet__finish_fact_check",
-]
+# Re-export for backward compatibility
+FACT_CHECKER_TOOLS = ROLE_TOOLS["fact_checker"]
 
 
 def build_fact_checker_options(
     effort: str,
     task_dir: str,
-) -> ClaudeAgentOptions:
-    """Build ClaudeAgentOptions for a Fact Checker session."""
-    return ClaudeAgentOptions(
-        model=config.AGENT_MODEL,
-        system_prompt=config.load_system_prompt("fact_checker.md"),
-        allowed_tools=FACT_CHECKER_TOOLS,
-        permission_mode="acceptEdits",
-        effort=effort,
-        cwd=task_dir,
-        mcp_servers={"cabinet": fact_checker_mcp_server},
-    )
+):
+    """Build options for the Fact Checker (delegates to build_reviewer_options)."""
+    return build_reviewer_options(role="fact_checker", effort=effort, task_dir=task_dir)

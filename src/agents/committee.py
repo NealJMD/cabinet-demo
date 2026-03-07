@@ -1,8 +1,8 @@
 """Committee agent spawning (parallel query calls).
 
-Stateless committee members (Supervisor, Editor, Red Team) are invoked
-via query() and can run in parallel. This module defines the tool sets
-and option builders for each role.
+Stateless committee members (Supervisor, Editor, Red Team, Fact Checker)
+are invoked via query() and can run in parallel. This module defines the
+tool sets and option builders for each role.
 
 All reviewers use a plain-string system prompt (via config.load_prompt)
 rather than the SystemPromptPreset, skipping the large Claude Code
@@ -20,6 +20,7 @@ ROLE_TOOLS: dict[str, list[str]] = {
     "supervisor": ["Read", "Glob", "Grep"],
     "editor": ["Read", "Glob", "Grep"],
     "red_team": ["Read", "Glob", "Grep", "WebSearch", "WebFetch"],
+    "fact_checker": ["Read", "Glob", "Grep", "WebSearch", "WebFetch", "Bash"],
 }
 
 # Prompt files by role
@@ -27,6 +28,7 @@ ROLE_PROMPTS: dict[str, str] = {
     "supervisor": "supervisor.md",
     "editor": "editor.md",
     "red_team": "red_team.md",
+    "fact_checker": "fact_checker.md",
 }
 
 

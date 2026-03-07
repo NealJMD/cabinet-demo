@@ -37,7 +37,6 @@ from src.mcp_tools.cabinet_tools import (
 )
 from src.mcp_tools.server import (
     analyst_mcp_server,
-    fact_checker_mcp_server,
     slides_mcp_server,
 )
 
@@ -257,10 +256,7 @@ async def run_committee_feedback(
     # ── Dispatch active members in parallel ───────────────────────────
     tasks = []
     for role in active_members:
-        if role == "fact_checker":
-            tasks.append(_run_fact_checker(task_state, task_dir, status_cb))
-        else:
-            tasks.append(_run_stateless_reviewer(task_state, task_dir, role, status_cb))
+        tasks.append(_run_stateless_reviewer(task_state, task_dir, role, status_cb))
 
     results = await asyncio.gather(*tasks, return_exceptions=True)
 
@@ -295,13 +291,11 @@ async def _run_stateless_reviewer(
     Pre-rendered slide images are included in the prompt so reviewers can
     Read them directly without calling render_slides.
     """
-    prompt_file = f"{role}.md"
-    prompt = _build_review_prompt(task_state, task_dir, role)
+    from src.agents.committee import ROLE_TOOLS, ROLE_PROMPTS
 
-    if role == "red_team":
-        allowed_tools = ["Read", "Glob", "Grep", "WebSearch", "WebFetch"]
-    else:
-        allowed_tools = ["Read", "Glob", "Grep"]
+    prompt_file = ROLE_PROMPTS[role]
+    prompt = _build_review_prompt(task_state, task_dir, role)
+    allowed_tools = ROLE_TOOLS[role]
 
     collected_text: list[str] = []
     logger.info("Spawning reviewer — role=%s, effort=%s, cwd=%s", role, task_state.effort, task_dir)
@@ -326,48 +320,6 @@ async def _run_stateless_reviewer(
     logger.info("Reviewer %s finished — response length: %d chars", role, sum(len(t) for t in collected_text))
     return _parse_feedback(role, "\n".join(collected_text))
 
-
-async def _run_fact_checker(
-    task_state: TaskState,
-    task_dir: Path,
-    status_cb: StatusCallback,
-) -> CommitteeFeedback:
-    """Run the Fact Checker as a ClaudeSDKClient session."""
-    prompt = _build_review_prompt(task_state, task_dir, "fact_checker")
-    future = create_result_future("finish_fact_check")
-
-    try:
-        logger.info("Spawning Fact Checker — task=%s, effort=%s, cwd=%s", task_state.task_id, task_state.effort, task_dir)
-        async with ClaudeSDKClient(
-            options=ClaudeAgentOptions(
-                model=config.AGENT_MODEL,
-                system_prompt=config.load_system_prompt("fact_checker.md"),
-                allowed_tools=[
-                    "Read", "Glob", "Grep", "WebSearch", "WebFetch", "Bash",
-                    "mcp__cabinet__finish_fact_check",
-                ],
-                permission_mode="acceptEdits",
-                effort=task_state.effort,
-                cwd=str(task_dir),
-                mcp_servers={"cabinet": fact_checker_mcp_server},
-            ),
-        ) as client:
-            await client.query(prompt)
-            async for msg in client.receive_response():
-                _accumulate_usage(task_state, msg)
-
-        feedback = await asyncio.wait_for(future, timeout=5.0)
-    except asyncio.TimeoutError:
-        logger.warning("Fact Checker did not call finish_fact_check")
-        feedback = CommitteeFeedback(
-            agent=AgentRole.FACT_CHECKER,
-            overall_assessment=OverallAssessment.PASS,
-            items=[],
-        )
-    finally:
-        clear_result_future("finish_fact_check")
-
-    return feedback
 
 
 # ── Prompt builders ───────────────────────────────────────────────────────────

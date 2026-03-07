@@ -10,7 +10,6 @@ from claude_agent_sdk import create_sdk_mcp_server
 
 from .cabinet_tools import (
     check_task_status,
-    finish_fact_check,
     finish_task,
     render_slides,
     send_inbox_message,
@@ -29,13 +28,6 @@ analyst_mcp_server = create_sdk_mcp_server(
     name="cabinet",
     version="1.0.0",
     tools=[finish_task],
-)
-
-# Fact Checker server: finish_fact_check only
-fact_checker_mcp_server = create_sdk_mcp_server(
-    name="cabinet",
-    version="1.0.0",
-    tools=[finish_fact_check],
 )
 
 # Slides server: render_slides — shared by Analyst, Supervisor, and Editor

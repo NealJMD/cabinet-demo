@@ -116,12 +116,18 @@ class TestFactCheckerOptions:
     def test_has_bash(self) -> None:
         assert "Bash" in FACT_CHECKER_TOOLS
 
-    def test_has_finish_tool(self) -> None:
-        assert "mcp__cabinet__finish_fact_check" in FACT_CHECKER_TOOLS
+    def test_no_finish_tool(self) -> None:
+        """Fact Checker is now a stateless query() — no MCP tools needed."""
+        assert "mcp__cabinet__finish_fact_check" not in FACT_CHECKER_TOOLS
 
-    @patch("src.agents.fact_checker.config.load_prompt", return_value="test prompt")
+    def test_no_render_slides(self) -> None:
+        assert "mcp__slides__render_slides" not in FACT_CHECKER_TOOLS
+
+    @patch("src.agents.committee.config.load_prompt", return_value="test prompt")
     def test_build_options(self, mock_load: None) -> None:
         opts = build_fact_checker_options(effort="max", task_dir="/tmp/fc")
         assert opts.effort == "max"
-        assert opts.permission_mode == "acceptEdits"
-        assert opts.system_prompt == EXPECTED_PRESET
+        # No MCP servers — stateless query()
+        assert opts.mcp_servers is None or opts.mcp_servers == {}
+        # Plain string system prompt (not SystemPromptPreset)
+        assert opts.system_prompt == "test prompt"
