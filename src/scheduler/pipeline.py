@@ -41,12 +41,27 @@ from src.mcp_tools.server import (
     slides_mcp_server,
 )
 
-# Roles that get the render_slides tool for visual slide review
-_SLIDES_ROLES = {"supervisor", "editor"}
-
 logger = logging.getLogger(__name__)
 
 StatusCallback = Callable[[str, str, str], Awaitable[None]]
+
+
+def _find_rendered_slides(task_dir: Path, deliverable_paths: list[str]) -> list[str]:
+    """Find pre-rendered slide PNGs for any .pptx deliverables.
+
+    The Analyst's render_slides tool saves PNGs to
+    ``{pptx_stem}_slide_renders/slide-NN.png`` alongside the .pptx file.
+    Returns absolute paths so reviewers can Read them directly.
+    """
+    png_paths: list[str] = []
+    for dp in deliverable_paths:
+        p = task_dir / dp
+        if p.suffix.lower() == ".pptx":
+            render_dir = p.parent / f"{p.stem}_slide_renders"
+            if render_dir.is_dir():
+                pngs = sorted(render_dir.glob("slide-*.png"))
+                png_paths.extend(str(png) for png in pngs)
+    return png_paths
 
 
 # ── Analyst ───────────────────────────────────────────────────────────────────
@@ -196,27 +211,52 @@ async def run_committee_feedback(
     members: list[str],
     status_cb: StatusCallback,
 ) -> FeedbackRound:
-    """Run ALL committee members in parallel (including Fact Checker).
+    """Run committee members in parallel (including Fact Checker).
 
-    On revision rounds, each member receives their prior feedback so they
-    can compare and implicitly grade the revision while also providing any
-    new feedback items.
+    On revision rounds:
+    - Each member receives their prior feedback for comparison.
+    - Members who passed in the prior round and are NOT in
+      ALWAYS_RERUN_ROLES are skipped (their FeedbackRound slot stays None,
+      which ``_all_pass()`` treats as passing).
     """
     round_num = task_state.revision_round + 1
     feedback_round = FeedbackRound(round=round_num)
 
     is_revision = len(task_state.feedback_history) > 0
-    review_type = "re-reviewing" if is_revision else "reviewing"
 
+    # ── Selective re-review: filter members on revision rounds ────────
+    active_members = list(members)
+    if is_revision and task_state.feedback_history:
+        latest = task_state.feedback_history[-1]
+        active_members = []
+        for role in members:
+            prior = getattr(latest, role, None)
+            if (
+                prior
+                and prior.overall_assessment == OverallAssessment.PASS
+                and role not in config.ALWAYS_RERUN_ROLES
+            ):
+                logger.info(
+                    "Skipping %s (passed in round %d, not in ALWAYS_RERUN_ROLES)",
+                    role, latest.round,
+                )
+            else:
+                active_members.append(role)
+
+    if not active_members:
+        logger.info("All members passed or skipped — nothing to re-review")
+        return feedback_round
+
+    review_type = "re-reviewing" if is_revision else "reviewing"
     await status_cb(
         task_state.task_id,
         "FEEDBACK",
         f"Committee {review_type} (round {round_num}/{task_state.max_rounds})...",
     )
 
-    # Build tasks for ALL members in parallel
+    # ── Dispatch active members in parallel ───────────────────────────
     tasks = []
-    for role in members:
+    for role in active_members:
         if role == "fact_checker":
             tasks.append(_run_fact_checker(task_state, task_dir, status_cb))
         else:
@@ -224,7 +264,7 @@ async def run_committee_feedback(
 
     results = await asyncio.gather(*tasks, return_exceptions=True)
 
-    for role, result in zip(members, results):
+    for role, result in zip(active_members, results):
         if isinstance(result, Exception):
             logger.exception("Reviewer %s failed", role, exc_info=result)
             continue
@@ -248,68 +288,40 @@ async def _run_stateless_reviewer(
     role: str,
     status_cb: StatusCallback,
 ) -> CommitteeFeedback:
-    """Invoke a reviewer (Supervisor, Editor, Red Team).
+    """Invoke a reviewer (Supervisor, Editor, Red Team) via lightweight query().
 
-    Roles that need MCP servers (supervisor, editor) are run via
-    ClaudeSDKClient because query() prematurely closes its internal
-    task group, killing in-flight MCP tool call handlers. Roles without
-    MCP servers (red_team) continue to use the lighter-weight query().
+    All stateless reviewers use query() with a plain-string system prompt
+    (skipping the large Claude Code system prompt) and no MCP servers.
+    Pre-rendered slide images are included in the prompt so reviewers can
+    Read them directly without calling render_slides.
     """
     prompt_file = f"{role}.md"
     prompt = _build_review_prompt(task_state, task_dir, role)
 
-    # Determine tools and MCP servers based on role
     if role == "red_team":
         allowed_tools = ["Read", "Glob", "Grep", "WebSearch", "WebFetch"]
     else:
         allowed_tools = ["Read", "Glob", "Grep"]
 
-    mcp_servers: dict[str, Any] = {}
-    if role in _SLIDES_ROLES:
-        allowed_tools.append("mcp__slides__render_slides")
-        mcp_servers["slides"] = slides_mcp_server
-
     collected_text: list[str] = []
-    logger.info("Spawning reviewer — role=%s, effort=%s, cwd=%s, has_mcp=%s", role, task_state.effort, task_dir, bool(mcp_servers))
+    logger.info("Spawning reviewer — role=%s, effort=%s, cwd=%s", role, task_state.effort, task_dir)
 
-    if mcp_servers:
-        # Use ClaudeSDKClient for roles with MCP servers
-        async with ClaudeSDKClient(
-            options=ClaudeAgentOptions(
-                model=config.AGENT_MODEL,
-                system_prompt=config.load_system_prompt(prompt_file),
-                allowed_tools=allowed_tools,
-                effort=task_state.effort,
-                cwd=str(task_dir),
-                mcp_servers=mcp_servers,
-            ),
-        ) as client:
-            await client.query(prompt)
-            async for msg in client.receive_response():
-                if isinstance(msg, AssistantMessage):
-                    for block in msg.content:
-                        if isinstance(block, TextBlock):
-                            collected_text.append(block.text)
-                if isinstance(msg, ResultMessage):
-                    _accumulate_usage(task_state, msg)
-    else:
-        # Use lightweight query() for roles without MCP servers
-        async for msg in query(
-            prompt=prompt,
-            options=ClaudeAgentOptions(
-                model=config.AGENT_MODEL,
-                system_prompt=config.load_system_prompt(prompt_file),
-                allowed_tools=allowed_tools,
-                effort=task_state.effort,
-                cwd=str(task_dir),
-            ),
-        ):
-            if isinstance(msg, AssistantMessage):
-                for block in msg.content:
-                    if isinstance(block, TextBlock):
-                        collected_text.append(block.text)
-            if isinstance(msg, ResultMessage):
-                _accumulate_usage(task_state, msg)
+    async for msg in query(
+        prompt=prompt,
+        options=ClaudeAgentOptions(
+            model=config.AGENT_MODEL,
+            system_prompt=config.load_prompt(prompt_file),
+            allowed_tools=allowed_tools,
+            effort=task_state.effort,
+            cwd=str(task_dir),
+        ),
+    ):
+        if isinstance(msg, AssistantMessage):
+            for block in msg.content:
+                if isinstance(block, TextBlock):
+                    collected_text.append(block.text)
+        if isinstance(msg, ResultMessage):
+            _accumulate_usage(task_state, msg)
 
     logger.info("Reviewer %s finished — response length: %d chars", role, sum(len(t) for t in collected_text))
     return _parse_feedback(role, "\n".join(collected_text))
@@ -368,27 +380,55 @@ def _build_review_prompt(
 ) -> str:
     """Build the prompt for a committee member.
 
-    On the first review round, the prompt just asks for standard feedback.
-    On revision rounds, it includes the member's prior feedback so they
-    can assess what was resolved and provide any remaining/new items.
+    Features:
+    - Compressed directive for non-FULL_DIRECTIVE_ROLES (omits message history)
+    - Pre-rendered slide PNG paths so reviewers can Read them directly
+    - Working file paths for supervisor
+    - Prior feedback on revision rounds
     """
     directive = state.directive
     if directive is None:
         return "Error: no directive."
 
-    parts = [f"# Directive\n\n{directive.model_dump_json(indent=2)}"]
+    # ── Directive (full or compressed) ────────────────────────────────
+    if role in config.FULL_DIRECTIVE_ROLES:
+        parts = [f"# Directive\n\n{directive.model_dump_json(indent=2)}"]
+    else:
+        compressed = {
+            "request_summary": directive.request_summary,
+            "deliverables": [d.model_dump() for d in directive.deliverables],
+            "constraints": directive.constraints,
+        }
+        parts = [f"# Directive (Summary)\n\n{json.dumps(compressed, indent=2)}"]
 
-    # List deliverables
+    # ── Deliverable file list ─────────────────────────────────────────
     parts.append("\n\n# Deliverable Files\n")
     for dp in state.deliverable_paths:
         parts.append(f"- {dp}")
 
-    # Supervisor gets work summary
+    # ── Pre-rendered slide images ─────────────────────────────────────
+    slide_pngs = _find_rendered_slides(task_dir, state.deliverable_paths)
+    if slide_pngs:
+        parts.append("\n\n# Pre-Rendered Slide Images\n")
+        parts.append(
+            "The following slide images have already been rendered from the "
+            "PowerPoint deliverables. Use `Read` on each path to visually "
+            "inspect them.\n"
+        )
+        for i, png in enumerate(slide_pngs, 1):
+            parts.append(f"- Slide {i}: {png}")
+
+    # ── Supervisor extras: work summary + working files ───────────────
     if role == "supervisor" and state.work_summary:
         parts.append(f"\n\n# Analyst Work Summary\n\n{state.work_summary}")
 
+    if role == "supervisor" and state.working_file_paths:
+        parts.append("\n\n# Working Files\n")
+        for wp in state.working_file_paths:
+            parts.append(f"- {wp}")
+
+    # ── Review instructions ───────────────────────────────────────────
     if state.feedback_history:
-        # Revision review: include this member's prior feedback
         latest = state.feedback_history[-1]
         prior = getattr(latest, role, None)
         if prior:
@@ -406,7 +446,6 @@ def _build_review_prompt(
             "overall_assessment 'pass' or 'needs_revision'."
         )
     else:
-        # First review
         parts.append(
             "\n\n# Review Instructions\n\n"
             "Review the deliverable files in the task directory using your Read tools. "

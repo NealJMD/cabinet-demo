@@ -53,6 +53,17 @@ COMMITTEE_MEMBERS: dict[str, list[str]] = {
     "very_high": ["supervisor", "editor", "fact_checker", "red_team"],
 }
 
+# ── Selective re-review ──────────────────────────────────────────────────────
+# Roles that always re-run on revision rounds even if they passed.
+# The editor always re-runs because revisions can introduce new style issues.
+ALWAYS_RERUN_ROLES: set[str] = {"editor"}
+
+# ── Directive compression ────────────────────────────────────────────────────
+# Roles that receive the full directive JSON (including user_message_history).
+# All others get a compressed version with only request_summary, deliverables,
+# and constraints.
+FULL_DIRECTIVE_ROLES: set[str] = {"supervisor"}
+
 
 def ensure_dirs() -> None:
     """Create workspace directories if they don't exist."""
