@@ -168,14 +168,6 @@ class Scheduler:
             # Increment revision counter
             state.revision_round += 1
 
-            # Check if we've hit the revision cap
-            if state.revision_round >= state.max_rounds:
-                self._log_event(
-                    task_id, "FEEDBACK",
-                    f"Revision cap reached ({state.max_rounds} rounds). Delivering current version."
-                )
-                break
-
             # REVISION -- Analyst addresses the feedback
             if self._check_inbox(state):
                 return

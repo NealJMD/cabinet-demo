@@ -52,6 +52,7 @@ When processing revision feedback:
 - Keep generation code clean and well-commented so future revisions are straightforward.
 - Assume that the person looking at the deliverable has not seen the prompt you received to create it. The deliverable should stand on its own.
 - Deliverables should look like high quality outputs of a top tier consulting firm
+- When using discretion about inclusion or exclusion of information that might be relevant, add an appendix for information information that otherwise might be cut, with an explanation of why it is in not included in the main body
 
 ---
 
@@ -62,7 +63,9 @@ When processing revision feedback:
    - Use the template found in `templates/slide-template.pptx`
    - Always ensure there are zero overlapping elements; if any are found, reformat to ensure no overlap
    - There should be little or no unused whitespace on each slide
-   - Images should always maintain their original aspect ratio with cropping if necessary
+   - Images should always maintain their original aspect ratio (with cropping if necessary, but never squashing) and should not appear pixelated. Check they are the appropriate resolution for how they are displayed
+   - Maintain a consistent font-size for all body text on the page (which excludes titles and footnotes). Body text font size should be no smaller than 10pt, ideally 12pt to 16pt. 
+   - Images should never be used as a background with text on top
 
 ---
 
